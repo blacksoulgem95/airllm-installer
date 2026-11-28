@@ -45,24 +45,40 @@ cd airllm-installer
 
 Manual activation: `.\venv\Scripts\Activate.ps1`. If PowerShell blocks scripts, run `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
 
-## Global `airllm-installer` command
+## Global commands: `airllm-installer` and `airllm`
 
-Create a single command available from anywhere, with subcommands instead of separate scripts:
+Create two commands available from anywhere:
+
+- `airllm-installer` — non-interactive subcommands (install, update, status, ...).
+- `airllm` — a **dedicated shell** with the venv already activated, plus a management TUI.
 
 ```bash
 # Linux / macOS
-./symlink.sh              # creates ~/.local/bin/airllm-installer
+./symlink.sh              # creates ~/.local/bin/airllm-installer and ~/.local/bin/airllm
 ./symlink.sh --add-path   # also adds ~/.local/bin to PATH in your shell config
+./symlink.sh --no-shell   # only create airllm-installer
 ```
 
 ```powershell
 # Windows
-.\symlink.ps1             # creates an airllm-installer.cmd shim and adds it to the user PATH
+.\symlink.ps1             # creates airllm-installer.cmd and airllm.cmd, adds the bin dir to user PATH
+.\symlink.ps1 -NoShell    # only create airllm-installer
 ```
 
-If `~/.local/bin` is not yet in your `PATH`, either re-run with `--add-path` or add it manually. Use `--remove` on either platform to delete the command.
+If `~/.local/bin` is not yet in your `PATH`, either re-run with `--add-path` or add it manually. Use `--remove` / `-Remove` on either platform to delete both commands.
 
-Available subcommands:
+### Dedicated `airllm` shell and TUI
+
+```bash
+airllm                    # interactive shell with prompt "(airllm)" and venv active
+airllm tui                # full management TUI
+airllm python -V          # run any command inside the activated venv
+airllm-installer tui      # same TUI via the installer command
+```
+
+The TUI lets you check status, install/repair, update, check for updates, verify dependencies, run the smoke test, run `doctor`, enable the daily auto-update job, and drop into the dedicated shell. It uses curses on Linux/macOS and falls back to a simple numbered menu when no TTY or curses is available; on Windows the installer adds `windows-curses` automatically. Inside the shell the aliases `ai` (`airllm-installer`) and `ait` (`airllm tui`) are available.
+
+Available `airllm-installer` subcommands:
 
 | Command | Description |
 |---|---|
@@ -73,6 +89,7 @@ Available subcommands:
 | `airllm-installer verify` | Verify imports and `pip check` |
 | `airllm-installer smoketest` | Run `smoke_test.py` inside the venv |
 | `airllm-installer doctor` | `verify` + `smoketest` in one shot |
+| `airllm-installer tui` | Open the management TUI |
 | `airllm-installer run ...` | Run arbitrary Python arguments inside the venv |
 | `airllm-installer schedule` | Enable the daily automatic update job |
 | `airllm-installer uninstall --yes` | Remove venv and state |
@@ -150,8 +167,11 @@ airllm-installer/
 ├── install.ps1           # Windows
 ├── update.ps1            # Windows
 ├── install.bat           # double-click wrapper for Windows
-├── symlink.sh            # create the global command (Linux + macOS)
-├── symlink.ps1           # create the global command (Windows)
+├── symlink.sh            # create both global commands (Linux + macOS)
+├── symlink.ps1           # create both global commands (Windows)
+├── airllm_shell.sh       # `airllm` dedicated shell (Linux + macOS)
+├── airllm_shell.ps1      # `airllm` dedicated shell (Windows)
+├── airllm_tui.py         # management TUI
 ├── run.ps1               # run code inside the venv (Windows)
 ├── config.example.env    # configuration template
 ├── smoke_test.py         # quick health check

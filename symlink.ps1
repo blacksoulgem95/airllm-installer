@@ -9,6 +9,8 @@
 param(
     [string] $BinDir = "",
     [string] $Name = "airllm-installer",
+    [string] $ShellName = "airllm",
+    [switch] $NoShell,
     [switch] $Remove,
     [switch] $NoPathUpdate
 )
@@ -23,13 +25,16 @@ if (-not $BinDir) {
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $shim = Join-Path $BinDir "$Name.cmd"
+$shellShim = Join-Path $BinDir "$ShellName.cmd"
 
 if ($Remove) {
-    if (Test-Path $shim) {
-        Remove-Item $shim -Force
-        Write-Host "Removed: $shim"
-    } else {
-        Write-Host "Nothing to remove: $shim"
+    foreach ($candidate in @($shim, $shellShim)) {
+        if (Test-Path $candidate) {
+            Remove-Item $candidate -Force
+            Write-Host "Removed: $candidate"
+        } else {
+            Write-Host "Nothing to remove: $candidate"
+        }
     }
     exit 0
 }
@@ -52,6 +57,17 @@ Set-Content -Path $shim -Value "@echo off`r`n$invoke" -Encoding ASCII
 Write-Host "Created: $shim"
 Write-Host "  -> $invoke"
 
+if (-not $NoShell) {
+    $shellScript = Join-Path $dir "airllm_shell.ps1"
+    if (-not (Test-Path $shellScript)) {
+        throw "Shell script non trovato: $shellScript"
+    }
+    $shellInvoke = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $shellScript + '" %*'
+    Set-Content -Path $shellShim -Value "@echo off`r`n$shellInvoke" -Encoding ASCII
+    Write-Host "Created: $shellShim"
+    Write-Host "  -> dedicated venv shell + TUI"
+}
+
 if (-not $NoPathUpdate) {
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
@@ -66,4 +82,4 @@ if (-not $NoPathUpdate) {
     }
 }
 
-Write-Host "Try: $Name help"
+Write-Host "Try: $Name help  |  $ShellName tui  |  $ShellName (interactive shell)"

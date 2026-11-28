@@ -256,6 +256,11 @@ def install_all(venv: Path, args: argparse.Namespace) -> None:
         log("Installazione dipendenze core")
         pip(venv, "install", "--upgrade", *CORE_REQUIREMENTS)
 
+    # Python on Windows ships without curses; this powers the management TUI.
+    if platform.system() == "Windows":
+        log("Installazione di windows-curses per la TUI")
+        pip(venv, "install", "--upgrade", "windows-curses")
+
     target = f"{PACKAGE}=={version}" if version not in ("latest", "") else PACKAGE
     log(f"Installazione di {target}")
     pip(venv, "install", "--upgrade", target)
@@ -383,7 +388,11 @@ def cmd_smoketest(args: argparse.Namespace) -> int:
     if not venv_python(venv).exists():
         log(f"ERRORE: venv non trovata in {venv}; esegui prima 'install'")
         return 1
-    return run([venv_python(venv), str(script), *getattr(args, "rest", [])], check=False).returncode
+    return run(
+        [venv_python(venv), str(script), *getattr(args, "rest", [])],
+        check=False,
+        capture=True,
+    ).returncode
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -475,7 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Installer / updater di AirLLM con venv",
         epilog=(
             "Subcomandi: install, update, check, status, verify, smoketest, run, "
-            "doctor, uninstall, schedule, help. "
+            "doctor, tui, uninstall, schedule, help. "
             "Le opzioni globali vanno prima del subcomando; gli argomenti dopo "
             "'smoketest' o 'run' sono inoltrati allo script/python nella venv."
         ),
@@ -486,7 +495,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="install",
         choices=[
             "install", "update", "check", "status", "verify", "smoketest", "smoke",
-            "test", "run", "doctor", "uninstall", "schedule", "help",
+            "test", "run", "doctor", "tui", "uninstall", "schedule", "help",
         ],
     )
     parser.add_argument("--venv", help="Percorso della venv (default: ./venv)")
@@ -500,12 +509,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
+def dispatch(argv: list[str] | None = None) -> int:
+    """Parse and execute a command; reusable by the TUI and other frontends."""
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "help":
         parser.print_help()
         return 0
+    if args.command == "tui":
+        return cmd_tui(args)
     commands = {
         "install": cmd_install,
         "update": cmd_update,
@@ -525,6 +537,20 @@ def main() -> int:
     except (RuntimeError, OSError, ValueError) as exc:
         log(f"ERRORE: {exc}")
         return 1
+
+
+def cmd_tui(args: argparse.Namespace) -> int:
+    """Launch the management TUI using the venv interpreter."""
+    import subprocess
+
+    venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
+    tui_script = HERE / "airllm_tui.py"
+    python = venv_python(venv) if venv_python(venv).exists() else Path(sys.executable)
+    return subprocess.run([str(python), str(tui_script), *getattr(args, "rest", [])], check=False).returncode
+
+
+def main() -> int:
+    return dispatch()
 
 
 if __name__ == "__main__":
