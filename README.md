@@ -45,6 +45,49 @@ cd airllm-installer
 
 Manual activation: `.\venv\Scripts\Activate.ps1`. If PowerShell blocks scripts, run `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
 
+## Global `airllm-installer` command
+
+Create a single command available from anywhere, with subcommands instead of separate scripts:
+
+```bash
+# Linux / macOS
+./symlink.sh              # creates ~/.local/bin/airllm-installer
+./symlink.sh --add-path   # also adds ~/.local/bin to PATH in your shell config
+```
+
+```powershell
+# Windows
+.\symlink.ps1             # creates an airllm-installer.cmd shim and adds it to the user PATH
+```
+
+If `~/.local/bin` is not yet in your `PATH`, either re-run with `--add-path` or add it manually. Use `--remove` on either platform to delete the command.
+
+Available subcommands:
+
+| Command | Description |
+|---|---|
+| `airllm-installer install` | Install or repair the venv and all dependencies |
+| `airllm-installer update` | Check PyPI and upgrade when a new release exists |
+| `airllm-installer status` | Show installed/latest versions and saved state |
+| `airllm-installer check` | Exit `10` if an update is available (CI-friendly) |
+| `airllm-installer verify` | Verify imports and `pip check` |
+| `airllm-installer smoketest` | Run `smoke_test.py` inside the venv |
+| `airllm-installer doctor` | `verify` + `smoketest` in one shot |
+| `airllm-installer run ...` | Run arbitrary Python arguments inside the venv |
+| `airllm-installer schedule` | Enable the daily automatic update job |
+| `airllm-installer uninstall --yes` | Remove venv and state |
+| `airllm-installer help` | Show full help |
+
+Examples:
+
+```bash
+airllm-installer smoketest --model Qwen/Qwen3-0.6B
+airllm-installer --venv /custom/venv status
+airllm-installer run -c "import torch; print(torch.cuda.is_available())"
+```
+
+Global options (`--venv`, `--version`, `--torch`, `--extras`, `--force`, `--yes`) must be placed **before** the subcommand; anything after `smoketest` or `run` is forwarded to the script/Python inside the venv. Aliases `smoke`, `test` and `help` are also available.
+
 ## Main options
 
 These work on every platform; the native wrappers forward them to the core:
@@ -107,6 +150,8 @@ airllm-installer/
 ├── install.ps1           # Windows
 ├── update.ps1            # Windows
 ├── install.bat           # double-click wrapper for Windows
+├── symlink.sh            # create the global command (Linux + macOS)
+├── symlink.ps1           # create the global command (Windows)
 ├── run.ps1               # run code inside the venv (Windows)
 ├── config.example.env    # configuration template
 ├── smoke_test.py         # quick health check

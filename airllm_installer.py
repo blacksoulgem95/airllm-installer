@@ -373,6 +373,35 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0 if verify(venv) else 1
 
 
+def cmd_smoketest(args: argparse.Namespace) -> int:
+    """Run smoke_test.py inside the venv (extra args are forwarded to it)."""
+    venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
+    script = HERE / "smoke_test.py"
+    if not script.exists():
+        log(f"ERRORE: {script} non trovato")
+        return 1
+    if not venv_python(venv).exists():
+        log(f"ERRORE: venv non trovata in {venv}; esegui prima 'install'")
+        return 1
+    return run([venv_python(venv), str(script), *getattr(args, "rest", [])], check=False).returncode
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run arbitrary Python code/args inside the venv."""
+    venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
+    if not venv_python(venv).exists():
+        log(f"ERRORE: venv non trovata in {venv}; esegui prima 'install'")
+        return 1
+    return run([venv_python(venv), *getattr(args, "rest", [])], check=False).returncode
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Dependency check + smoke test in one shot."""
+    first = cmd_verify(args)
+    second = cmd_smoketest(args)
+    return first or second
+
+
 def cmd_uninstall(args: argparse.Namespace) -> int:
     venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
     if not getattr(args, "yes", False):
@@ -441,12 +470,24 @@ def cmd_schedule(args: argparse.Namespace) -> int:
 # CLI
 # --------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Installer / updater di AirLLM con venv")
+    parser = argparse.ArgumentParser(
+        prog="airllm-installer",
+        description="Installer / updater di AirLLM con venv",
+        epilog=(
+            "Subcomandi: install, update, check, status, verify, smoketest, run, "
+            "doctor, uninstall, schedule, help. "
+            "Le opzioni globali vanno prima del subcomando; gli argomenti dopo "
+            "'smoketest' o 'run' sono inoltrati allo script/python nella venv."
+        ),
+    )
     parser.add_argument(
         "command",
         nargs="?",
         default="install",
-        choices=["install", "update", "check", "status", "verify", "uninstall", "schedule"],
+        choices=[
+            "install", "update", "check", "status", "verify", "smoketest", "smoke",
+            "test", "run", "doctor", "uninstall", "schedule", "help",
+        ],
     )
     parser.add_argument("--venv", help="Percorso della venv (default: ./venv)")
     parser.add_argument("--bootstrap-python", help="Python usato per creare la venv")
@@ -455,17 +496,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--extras", help="Extra separati da virgola: bitsandbytes,flash-attn,compressed-tensors,mlx")
     parser.add_argument("--force", action="store_true", help="Forza reinstallazione")
     parser.add_argument("--yes", action="store_true", help="Non chiedere conferma (uninstall)")
+    parser.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     return parser
 
 
 def main() -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.command == "help":
+        parser.print_help()
+        return 0
     commands = {
         "install": cmd_install,
         "update": cmd_update,
         "check": cmd_check,
         "status": cmd_status,
         "verify": cmd_verify,
+        "smoketest": cmd_smoketest,
+        "smoke": cmd_smoketest,
+        "test": cmd_smoketest,
+        "run": cmd_run,
+        "doctor": cmd_doctor,
         "uninstall": cmd_uninstall,
         "schedule": cmd_schedule,
     }
