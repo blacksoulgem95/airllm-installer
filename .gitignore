@@ -1,0 +1,12 @@
+# Ambiente e stato locale (non devono finire su GitHub)
+venv/
+.venv/
+.env
+state.json
+installer.log
+__pycache__/
+*.py[cod]
+
+# Output dei modelli / cache
+*.pt
+*.safetensors
