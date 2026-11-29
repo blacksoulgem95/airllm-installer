@@ -4,7 +4,10 @@ venv/
 .env
 state.json
 installer.log
+server.log
+models.json
 __pycache__/
+.pytest_cache/
 *.py[cod]
 
 # Output dei modelli / cache

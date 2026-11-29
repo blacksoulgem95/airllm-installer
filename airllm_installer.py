@@ -12,6 +12,7 @@ Exit codes: 0 = ok, 1 = error, 10 = update available (only for `check`).
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 import platform
@@ -20,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -40,6 +42,14 @@ CORE_REQUIREMENTS = [
     "sentencepiece",
 ]
 TORCH_REQUIREMENT = "torch>=2.4"
+
+# Management TUI + OpenAI-compatible API (installed with every AirLLM install).
+TOOL_REQUIREMENTS = [
+    "textual>=8.2,<9",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+]
 
 TORCH_INDEXES = {
     "auto": None,
@@ -66,6 +76,12 @@ print("cuda_available=" + str(torch.cuda.is_available()))
 if hasattr(torch.backends, "mps"):
     print("mps_available=" + str(torch.backends.mps.is_available()))
 print("airllm_module=" + airllm.__file__)
+for tool in ("textual", "fastapi", "uvicorn", "httpx"):
+    try:
+        print(tool + "=" + md.version(tool))
+    except Exception:
+        print(tool + "=MISSING")
+        sys.exit(2)
 '''
 
 
@@ -129,6 +145,39 @@ def venv_python(venv: Path) -> Path:
     if os.name == "nt":
         return venv / "Scripts" / "python.exe"
     return venv / "bin" / "python"
+
+
+def prepare_library_paths(venv: Path | None = None) -> None:
+    """Expose pip-installed CUDA libraries (cuDNN, cuBLAS, ...) to torch on Linux.
+
+    Some torch wheels do not embed an RPATH for the ``nvidia-*`` packages, so
+    ``torch.cuda.is_available()`` succeeds but the first real CUDA operation
+    aborts with ``Cannot load symbol cudnnGetVersion``.
+    """
+    if platform.system() != "Linux":
+        return
+    venv = venv or (HERE / "venv")
+    candidates = sorted((venv / "lib").glob("python*/site-packages/nvidia/*/lib"))
+    additions = [str(path) for path in candidates if path.is_dir()]
+    if not additions:
+        return
+    current = os.environ.get("LD_LIBRARY_PATH", "")
+    existing = [part for part in current.split(":") if part]
+    os.environ["LD_LIBRARY_PATH"] = ":".join(
+        additions + [part for part in existing if part not in additions]
+    )
+
+    # The dynamic linker reads LD_LIBRARY_PATH once at process start, so changing
+    # it at runtime is not enough: explicitly preload the libraries torch asks for.
+    with suppress(ImportError):
+        import torch  # noqa: F401  (only present inside the managed venv)
+
+        patterns = ("libcudnn*.so*", "libcublas*.so*", "libcudart*.so*", "libnccl*.so*")
+        for directory in candidates:
+            for pattern in patterns:
+                for library in sorted(directory.glob(pattern)):
+                    with suppress(OSError):
+                        ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
 
 
 def pip(
@@ -256,10 +305,8 @@ def install_all(venv: Path, args: argparse.Namespace) -> None:
         log("Installazione dipendenze core")
         pip(venv, "install", "--upgrade", *CORE_REQUIREMENTS)
 
-    # Python on Windows ships without curses; this powers the management TUI.
-    if platform.system() == "Windows":
-        log("Installazione di windows-curses per la TUI")
-        pip(venv, "install", "--upgrade", "windows-curses")
+    log("Installazione TUI (Textual) e server API OpenAI-compatible")
+    pip(venv, "install", "--upgrade", *TOOL_REQUIREMENTS)
 
     target = f"{PACKAGE}=={version}" if version not in ("latest", "") else PACKAGE
     log(f"Installazione di {target}")
@@ -411,6 +458,30 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return first or second
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the OpenAI-compatible API server inside the venv."""
+    venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
+    script = HERE / "airllm_server.py"
+    if not script.exists():
+        log(f"ERRORE: {script} non trovato")
+        return 1
+    if not venv_python(venv).exists():
+        log(f"ERRORE: venv non trovata in {venv}; esegui prima 'install'")
+        return 1
+    return run([venv_python(venv), str(script), *getattr(args, "rest", [])], check=False).returncode
+
+
+def cmd_models(args: argparse.Namespace) -> int:
+    """Discover / install / remove models via the shared model manager."""
+    venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
+    script = HERE / "airllm_models.py"
+    if not script.exists():
+        log(f"ERRORE: {script} non trovato")
+        return 1
+    python = venv_python(venv) if venv_python(venv).exists() else Path(sys.executable)
+    return run([python, str(script), *getattr(args, "rest", [])], check=False).returncode
+
+
 def cmd_uninstall(args: argparse.Namespace) -> int:
     venv = Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
     if not getattr(args, "yes", False):
@@ -484,9 +555,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Installer / updater di AirLLM con venv",
         epilog=(
             "Subcomandi: install, update, check, status, verify, smoketest, run, "
-            "doctor, tui, uninstall, schedule, help. "
+            "doctor, models, serve, tui, uninstall, schedule, help. "
             "Le opzioni globali vanno prima del subcomando; gli argomenti dopo "
-            "'smoketest' o 'run' sono inoltrati allo script/python nella venv."
+            "'smoketest', 'run', 'models' o 'serve' sono inoltrati alla venv."
         ),
     )
     parser.add_argument(
@@ -495,7 +566,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="install",
         choices=[
             "install", "update", "check", "status", "verify", "smoketest", "smoke",
-            "test", "run", "doctor", "tui", "uninstall", "schedule", "help",
+            "test", "run", "doctor", "models", "serve", "tui", "uninstall",
+            "schedule", "help",
         ],
     )
     parser.add_argument("--venv", help="Percorso della venv (default: ./venv)")
@@ -513,6 +585,9 @@ def dispatch(argv: list[str] | None = None) -> int:
     """Parse and execute a command; reusable by the TUI and other frontends."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    prepare_library_paths(
+        Path(option(args, "venv", "AIRLLM_VENV", str(HERE / "venv"))).expanduser().resolve()
+    )
     if args.command == "help":
         parser.print_help()
         return 0
@@ -529,6 +604,8 @@ def dispatch(argv: list[str] | None = None) -> int:
         "test": cmd_smoketest,
         "run": cmd_run,
         "doctor": cmd_doctor,
+        "models": cmd_models,
+        "serve": cmd_serve,
         "uninstall": cmd_uninstall,
         "schedule": cmd_schedule,
     }

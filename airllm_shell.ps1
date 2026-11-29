@@ -22,16 +22,24 @@ if (-not (Test-Path $activate)) {
 $env:AIRLLM_HOME = $dir
 
 if ($Rest.Count -gt 0) {
+    $remaining = @()
+    if ($Rest.Count -gt 1) { $remaining = $Rest[1..($Rest.Count - 1)] }
+    $coreCommands = @("serve", "models", "install", "update", "check", "status",
+                      "verify", "smoketest", "smoke", "test", "doctor", "schedule", "uninstall")
     if ($Rest[0] -eq "tui") {
-        $remaining = @()
-        if ($Rest.Count -gt 1) { $remaining = $Rest[1..($Rest.Count - 1)] }
         & python (Join-Path $dir "airllm_tui.py") @remaining
         exit $LASTEXITCODE
     }
+    if ($Rest[0] -eq "chat") {
+        & python (Join-Path $dir "airllm_tui.py") --tab chat @remaining
+        exit $LASTEXITCODE
+    }
+    if ($coreCommands -contains $Rest[0]) {
+        & python (Join-Path $dir "airllm_installer.py") @Rest
+        exit $LASTEXITCODE
+    }
     $command = $Rest[0]
-    $arguments = @()
-    if ($Rest.Count -gt 1) { $arguments = $Rest[1..($Rest.Count - 1)] }
-    & $command @arguments
+    & $command @remaining
     exit $LASTEXITCODE
 }
 

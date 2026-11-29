@@ -30,6 +30,9 @@ mkdir -p "$CACHE_DIR"
 cat > "$CACHE_DIR/shellrc.bash" <<EOF
 [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc" || true
 . "$ACTIVATE"
+for __d in "$VENV"/lib/python*/site-packages/nvidia/*/lib; do
+    [ -d "\$__d" ] && export LD_LIBRARY_PATH="\$__d\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+done
 export AIRLLM_HOME="$DIR"
 export PS1="(airllm) \u@\h:\w\$ "
 alias ai="airllm-installer"
@@ -40,6 +43,9 @@ EOF
 cat > "$CACHE_DIR/.zshrc" <<EOF
 [ -f "$HOME/.zshrc" ] && . "$HOME/.zshrc" || true
 . "$ACTIVATE"
+for __d in "$VENV"/lib/python*/site-packages/nvidia/*/lib; do
+    [ -d "\$__d" ] && export LD_LIBRARY_PATH="\$__d\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+done
 export AIRLLM_HOME="$DIR"
 export PS1="(airllm) %n@%m:%~%# "
 alias ai="airllm-installer"
@@ -51,13 +57,27 @@ EOF
 # shellcheck disable=SC1090
 . "$ACTIVATE"
 export AIRLLM_HOME="$DIR"
+for __d in "$VENV"/lib/python*/site-packages/nvidia/*/lib; do
+    [ -d "$__d" ] && export LD_LIBRARY_PATH="$__d${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+done
 
 if [ "$#" -gt 0 ]; then
-    if [ "${1:-}" = "tui" ]; then
-        shift
-        exec "$VENV/bin/python" "$DIR/airllm_tui.py" "$@"
-    fi
-    exec "$@"
+    case "${1:-}" in
+        tui)
+            shift
+            exec "$VENV/bin/python" "$DIR/airllm_tui.py" "$@"
+            ;;
+        chat)
+            shift
+            exec "$VENV/bin/python" "$DIR/airllm_tui.py" --tab chat "$@"
+            ;;
+        serve|models|install|update|check|status|verify|smoketest|smoke|test|doctor|schedule|uninstall)
+            exec "$VENV/bin/python" "$DIR/airllm_installer.py" "$@"
+            ;;
+        *)
+            exec "$@"
+            ;;
+    esac
 fi
 
 case "${SHELL##*/}" in
